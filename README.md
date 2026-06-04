@@ -46,6 +46,30 @@ An STL is just a soup of triangles, so "a face" is interpreted as a **coplanar r
 | Export / Copy / Clear | `E` / `C` / `Esc` |
 | Whole-part outline | Use the **Project whole model** buttons |
 
+### The "Face angle" slider
+
+When you click a face, the tool flood-fills outward from that triangle to its
+neighbours to find the whole flat surface. A neighbouring triangle is accepted
+only if **its normal points within `Face angle` degrees of the clicked
+triangle's normal**. The slider sets that tolerance.
+
+- **Low (default 1°)** — strict; only truly co-planar triangles. Keeps the
+  selection from bleeding onto an adjacent angled face. Best for clean flat
+  faces.
+- **Higher (10–30°)** — forgiving; tolerates the small normal "wobble" some
+  STL exporters introduce on flat faces, or lets you deliberately grab a face
+  *plus* a shallow chamfer beside it.
+
+In short: leave it at 1° for clean CAD exports; nudge it up only if a flat face
+on a rough mesh won't fully select in one click.
+
+> **Note:** there is a second, fixed check the slider does *not* control — every
+> triangle in a face must also lie on the clicked triangle's **plane**. So even
+> at 45° the slider won't select a *curved* surface (like the side of a
+> cylinder) as a single face; those triangles leave the plane and are rejected,
+> since a curved surface wouldn't flatten cleanly to SVG. For curved parts, use
+> the **whole-model silhouette projection** instead.
+
 ---
 
 ## How it works
