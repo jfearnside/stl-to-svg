@@ -1,0 +1,1387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>STL → SVG · Face Exporter</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --panel: #161b22;
+    --panel-2: #1c232d;
+    --border: #2a323d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #2f81f7;
+    --accent-2: #3fb950;
+    --danger: #f85149;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+  }
+  #app { display: flex; flex-direction: column; height: 100%; }
+
+  header {
+    display: flex; align-items: center; gap: 16px;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    z-index: 10;
+  }
+  header h1 {
+    font-size: 15px; font-weight: 600; margin: 0;
+    display: flex; align-items: center; gap: 8px;
+    white-space: nowrap;
+  }
+  header h1 .dot { color: var(--accent); }
+  .spacer { flex: 1; }
+
+  button, .btn {
+    font: inherit; font-size: 13px; font-weight: 500;
+    color: var(--text);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 13px;
+    cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: background .12s, border-color .12s, opacity .12s;
+    white-space: nowrap;
+  }
+  button:hover:not(:disabled), .btn:hover { background: #232c38; border-color: #3a4350; }
+  button.primary { background: var(--accent); border-color: var(--accent); }
+  button.primary:hover:not(:disabled) { background: #4090ff; }
+  button.success { background: var(--accent-2); border-color: var(--accent-2); color: #04210c; }
+  button.success:hover:not(:disabled) { background: #4fce62; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+
+  .ctrl { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .ctrl input[type=range] { width: 110px; accent-color: var(--accent); }
+  .ctrl select {
+    font: inherit; font-size: 12px; color: var(--text);
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 8px; cursor: pointer;
+  }
+  .ctrl .val { color: var(--text); min-width: 34px; font-variant-numeric: tabular-nums; }
+
+  #stage { position: relative; flex: 1; min-height: 0; }
+  canvas { display: block; }
+
+  #drop-hint {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; text-align: center; color: var(--muted);
+    pointer-events: none; padding: 24px;
+  }
+  #drop-hint .big { font-size: 22px; font-weight: 600; color: var(--text); }
+  #drop-hint svg { opacity: .5; }
+  #drop-hint .sub { max-width: 420px; line-height: 1.5; font-size: 13px; }
+  #drop-hint kbd {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 4px; padding: 1px 6px; font-size: 11px; font-family: ui-monospace, monospace;
+  }
+  #drop-hint .sample { pointer-events: auto; margin-top: 4px; }
+
+  #stage.dragover::after {
+    content: ""; position: absolute; inset: 10px;
+    border: 2px dashed var(--accent); border-radius: 12px;
+    background: rgba(47,129,247,.08); pointer-events: none;
+  }
+
+  #status {
+    position: absolute; left: 12px; bottom: 12px;
+    background: rgba(22,27,34,.9); backdrop-filter: blur(6px);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 9px 12px; font-size: 12px; color: var(--muted);
+    max-width: 320px; line-height: 1.5;
+  }
+  #status b { color: var(--text); font-weight: 600; }
+  #status .row { display: flex; justify-content: space-between; gap: 16px; }
+  #status .row span:last-child { color: var(--text); font-variant-numeric: tabular-nums; }
+
+  #toast {
+    position: absolute; left: 50%; top: 16px; transform: translateX(-50%);
+    background: var(--panel-2); border: 1px solid var(--border);
+    padding: 8px 16px; border-radius: 8px; font-size: 13px;
+    opacity: 0; transition: opacity .2s; pointer-events: none;
+  }
+  #toast.show { opacity: 1; }
+  #toast.err { border-color: var(--danger); color: #ffb4ae; }
+  .hidden { display: none !important; }
+
+  #panel {
+    position: absolute; left: 12px; top: 12px; width: 184px;
+    background: rgba(22,27,34,.92); backdrop-filter: blur(6px);
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px; display: flex; flex-direction: column; gap: 14px; z-index: 5;
+  }
+  .panel-sec { display: flex; flex-direction: column; gap: 8px; }
+  .panel-title { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
+  .panel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .panel-grid .proj { justify-content: center; padding: 7px 6px; }
+  .panel-hint { font-size: 11px; color: var(--muted); line-height: 1.4; }
+  button.wide { justify-content: center; }
+  .panel-check { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text); cursor: pointer; }
+  .panel-check input { accent-color: var(--accent); }
+
+  #dim-overlay {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 4; overflow: visible;
+  }
+  #dim-overlay text {
+    fill: #fff; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    paint-order: stroke; stroke: #0b0e13; stroke-width: 3px; stroke-linejoin: round;
+    text-anchor: middle; dominant-baseline: middle;
+  }
+  #dim-overlay text.dia { fill: #ffd166; }
+
+  #preview {
+    position: absolute; right: 16px; bottom: 16px; width: 240px;
+    background: rgba(22,27,34,.95); backdrop-filter: blur(6px);
+    border: 1px solid var(--border); border-radius: 10px; z-index: 6;
+    overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+  }
+  #preview-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 10px; font-size: 11px; text-transform: uppercase;
+    letter-spacing: .05em; color: var(--muted); font-weight: 600;
+    border-bottom: 1px solid var(--border);
+  }
+  #preview-close {
+    background: none; border: none; color: var(--muted); cursor: pointer;
+    padding: 0 2px; font-size: 13px; line-height: 1;
+  }
+  #preview-close:hover { color: var(--text); background: none; }
+  #preview-body {
+    padding: 12px; background:
+      repeating-conic-gradient(#e9edf2 0% 25%, #ffffff 0% 50%) 50% / 18px 18px;
+    display: flex; align-items: center; justify-content: center; min-height: 160px;
+  }
+  #preview-body svg { max-width: 216px; max-height: 200px; height: auto; width: auto; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1><span class="dot">◆</span> STL → SVG <span style="color:var(--muted);font-weight:400">Face Exporter</span></h1>
+    <button id="open-btn">📂 Open STL</button>
+    <button id="sample-btn">Load demo part</button>
+    <div class="ctrl" title="Triangles within this angle of the clicked one are treated as the same flat face.">
+      Face angle
+      <input id="angle" type="range" min="0.1" max="45" step="0.1" value="1" />
+      <span class="val" id="angle-val">1.0°</span>
+    </div>
+    <div class="ctrl" title="What one unit in the STL file represents. STL files carry no unit metadata.">
+      Source
+      <select id="src-units">
+        <option value="mm">mm</option>
+        <option value="cm">cm</option>
+        <option value="in">inch</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Units used in the exported SVG / DXF.">
+      Output
+      <select id="units">
+        <option value="mm">mm</option>
+        <option value="in">inches</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Vector format to export as.">
+      Format
+      <select id="format">
+        <option value="svg">SVG</option>
+        <option value="dxf">DXF</option>
+      </select>
+    </div>
+    <div class="spacer"></div>
+    <button id="copy-btn" disabled title="Copy the export to the clipboard (C)">⧉ Copy</button>
+    <button id="clear-btn" disabled>Clear selection</button>
+    <button id="export-btn" class="success" disabled>⬇ Export SVG</button>
+    <input id="file-input" type="file" accept=".stl" class="hidden" />
+  </header>
+
+  <div id="stage">
+    <div id="panel" class="hidden">
+      <div class="panel-sec">
+        <div class="panel-title">Project whole model</div>
+        <div class="panel-grid">
+          <button class="proj" data-view="top">Top</button>
+          <button class="proj" data-view="bottom">Bottom</button>
+          <button class="proj" data-view="front">Front</button>
+          <button class="proj" data-view="back">Back</button>
+          <button class="proj" data-view="right">Right</button>
+          <button class="proj" data-view="left">Left</button>
+        </div>
+        <div class="panel-hint">Outline of the entire part, holes included.</div>
+      </div>
+      <div class="panel-sec">
+        <div class="panel-title">Selection</div>
+        <button id="faceon-btn" class="wide" disabled>⟂ Look at face</button>
+        <label class="panel-check"><input type="checkbox" id="dims-toggle" checked /> Show dimensions</label>
+        <label class="panel-check"><input type="checkbox" id="preview-toggle" checked /> Live preview</label>
+        <div class="panel-hint">Shift-click to add more faces.</div>
+      </div>
+    </div>
+    <svg id="dim-overlay"></svg>
+    <div id="preview" class="hidden">
+      <div id="preview-head"><span>Export preview</span><button id="preview-close" title="Hide">✕</button></div>
+      <div id="preview-body"></div>
+    </div>
+    <div id="drop-hint">
+      <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>
+      </svg>
+      <div class="big">Drop an STL file here</div>
+      <div class="sub">Then <b>click a flat face</b> to select it — <b>shift-click</b> to add more.
+        Drag to orbit · scroll to zoom · right-drag to pan.</div>
+      <button class="btn sample" id="sample-btn-2">Or load a demo part →</button>
+    </div>
+    <div id="status" class="hidden"></div>
+    <div id="toast"></div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ---------- Scene setup ----------
+const stage = document.getElementById('stage');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0e1116);
+
+const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 100000);
+camera.position.set(60, 50, 80);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+stage.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.1;
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const key = new THREE.DirectionalLight(0xffffff, 0.9); key.position.set(1, 1.4, 0.8); scene.add(key);
+const fill = new THREE.DirectionalLight(0xffffff, 0.4); fill.position.set(-1, -0.5, -0.8); scene.add(fill);
+
+const grid = new THREE.GridHelper(200, 20, 0x2a323d, 0x1c232d);
+grid.material.transparent = true; grid.material.opacity = 0.5;
+scene.add(grid);
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+  positionDimLabels();
+}
+
+// ---------- State ----------
+let mesh = null;          // THREE.Mesh of the loaded STL
+let weld = null;          // welded topology { verts, tris, edgeMap }
+let highlight = null;     // selection highlight mesh
+let hoverMesh = null;     // faint highlight of the face under the cursor
+let hoverTriId = -1;      // triangle the hover highlight was built from
+let outline = null;       // 3D outline for projection selections
+let selection = null;     // { mode, loops2d, frame, normal, center3, radius, triIds }
+let dims = [];            // [{ p3: Vector3, text, cls }] dimension labels
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let modelName = 'model';
+
+resize(); animate();      // start the render loop now that state is initialized
+
+const ui = {
+  status: document.getElementById('status'),
+  hint: document.getElementById('drop-hint'),
+  exportBtn: document.getElementById('export-btn'),
+  copyBtn: document.getElementById('copy-btn'),
+  clearBtn: document.getElementById('clear-btn'),
+  angle: document.getElementById('angle'),
+  angleVal: document.getElementById('angle-val'),
+  toast: document.getElementById('toast'),
+  dimOverlay: document.getElementById('dim-overlay'),
+};
+
+function toast(msg, isErr = false) {
+  ui.toast.textContent = msg;
+  ui.toast.className = 'show' + (isErr ? ' err' : '');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => ui.toast.className = '', 2600);
+}
+
+// ---------- Loading ----------
+function loadGeometry(geometry, name) {
+  if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
+  clearSelection();
+  modelName = (name || 'model').replace(/\.stl$/i, '');
+
+  // Topology + face picking assume one triangle per 3 consecutive vertices.
+  if (geometry.index) geometry = geometry.toNonIndexed();
+
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+
+  // Center model over the grid origin.
+  const center = new THREE.Vector3();
+  geometry.boundingBox.getCenter(center);
+  geometry.translate(-center.x, -center.y, -center.z);
+  // Rest on the grid (Y up).
+  geometry.computeBoundingBox();
+  geometry.translate(0, -geometry.boundingBox.min.y, 0);
+  geometry.computeBoundingBox();   // refresh after the final translate (used by projection)
+
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x9aa7b4, metalness: 0.1, roughness: 0.65,
+    flatShading: true, side: THREE.DoubleSide,
+  });
+  mesh = new THREE.Mesh(geometry, material);
+  scene.add(mesh);
+
+  weld = buildTopology(geometry);
+
+  frameModel(geometry);
+  ui.hint.classList.add('hidden');
+  document.getElementById('panel').classList.remove('hidden');
+  hoverTriId = -1;
+  updateStatus();
+  toast(`Loaded ${weld.tris.length.toLocaleString()} triangles — click a face`);
+}
+
+function frameModel(geometry) {
+  const s = geometry.boundingSphere;
+  const r = s.radius;
+  const dist = r / Math.sin((camera.fov * Math.PI / 180) / 2) * 1.3;
+  const dir = new THREE.Vector3(0.7, 0.55, 0.9).normalize();
+  controls.target.copy(s.center);
+  camera.position.copy(s.center).addScaledVector(dir, dist);
+  camera.near = r / 100; camera.far = r * 100; camera.updateProjectionMatrix();
+  // Resize grid to model scale.
+  scene.remove(grid);
+}
+
+// ---------- Topology: weld vertices, index triangles, map edges ----------
+function buildTopology(geometry) {
+  const pos = geometry.attributes.position;
+  const triCount = pos.count / 3;
+
+  const bb = geometry.boundingBox;
+  const diag = bb.min.distanceTo(bb.max) || 1;
+  const eps = diag * 1e-5;
+
+  const map = new Map();        // quantized key -> welded index
+  const verts = [];             // welded positions [x,y,z,...]
+  const keyOf = (x, y, z) =>
+    `${Math.round(x / eps)},${Math.round(y / eps)},${Math.round(z / eps)}`;
+
+  function weldVert(x, y, z) {
+    const k = keyOf(x, y, z);
+    let i = map.get(k);
+    if (i === undefined) { i = verts.length / 3; verts.push(x, y, z); map.set(k, i); }
+    return i;
+  }
+
+  const tris = [];              // { a,b,c (welded idx), nx,ny,nz (unit normal) }
+  const edgeMap = new Map();    // "min_max" -> [triId, ...]
+  const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3();
+
+  for (let t = 0; t < triCount; t++) {
+    va.fromBufferAttribute(pos, t * 3 + 0);
+    vb.fromBufferAttribute(pos, t * 3 + 1);
+    vc.fromBufferAttribute(pos, t * 3 + 2);
+    const a = weldVert(va.x, va.y, va.z);
+    const b = weldVert(vb.x, vb.y, vb.z);
+    const c = weldVert(vc.x, vc.y, vc.z);
+    e1.subVectors(vb, va); e2.subVectors(vc, va); n.crossVectors(e1, e2);
+    if (n.lengthSq() === 0) { tris.push(null); continue; } // degenerate
+    n.normalize();
+    const id = tris.length;
+    tris.push({ a, b, c, nx: n.x, ny: n.y, nz: n.z });
+    for (const [u, v] of [[a, b], [b, c], [c, a]]) {
+      const k = u < v ? `${u}_${v}` : `${v}_${u}`;
+      let arr = edgeMap.get(k); if (!arr) { arr = []; edgeMap.set(k, arr); }
+      arr.push(id);
+    }
+  }
+  return { verts, tris, edgeMap, diag };
+}
+
+// ---------- Selection: flood-fill coplanar region from a seed triangle ----------
+// Returns { region, N, P0 } for the coplanar surface containing the seed triangle.
+function floodRegion(seedTriId) {
+  const { verts, tris, edgeMap, diag } = weld;
+  const seed = tris[seedTriId];
+  if (!seed) return null;
+
+  const angleTol = parseFloat(ui.angle.value) * Math.PI / 180;
+  const cosTol = Math.cos(angleTol);
+  const planeEps = diag * 1e-3;
+
+  const N = new THREE.Vector3(seed.nx, seed.ny, seed.nz);
+  const P0 = new THREE.Vector3(verts[seed.a * 3], verts[seed.a * 3 + 1], verts[seed.a * 3 + 2]);
+  const planeD = N.dot(P0);
+
+  const region = new Set();
+  const stack = [seedTriId];
+  const tmp = new THREE.Vector3();
+
+  while (stack.length) {
+    const id = stack.pop();
+    if (region.has(id)) continue;
+    const tri = tris[id]; if (!tri) continue;
+    // normal must align with seed
+    if (tri.nx * N.x + tri.ny * N.y + tri.nz * N.z < cosTol) continue;
+    // all 3 verts must lie on the seed plane
+    let onPlane = true;
+    for (const vi of [tri.a, tri.b, tri.c]) {
+      tmp.set(verts[vi * 3], verts[vi * 3 + 1], verts[vi * 3 + 2]);
+      if (Math.abs(N.dot(tmp) - planeD) > planeEps) { onPlane = false; break; }
+    }
+    if (!onPlane) continue;
+
+    region.add(id);
+    // walk to edge-neighbours
+    for (const [u, v] of [[tri.a, tri.b], [tri.b, tri.c], [tri.c, tri.a]]) {
+      const k = u < v ? `${u}_${v}` : `${v}_${u}`;
+      for (const nb of edgeMap.get(k)) if (nb !== id && !region.has(nb)) stack.push(nb);
+    }
+  }
+  return { region, N, P0 };
+}
+
+function selectFace(seedTriId, additive) {
+  const { verts, tris } = weld;
+
+  // Shift-clicking an already-selected face toggles it off.
+  if (additive && selection && selection.mode === 'face') {
+    const idx = selection.faces.findIndex(f => f.triIds.has(seedTriId));
+    if (idx >= 0) {
+      selection.faces.splice(idx, 1);
+      if (!selection.faces.length) { clearSelection(); return; }
+      showHighlightFaces(); finalizeSelection();
+      return;
+    }
+  }
+
+  const found = floodRegion(seedTriId);
+  if (!found) return;
+  const { region, N, P0 } = found;
+  const tmp = new THREE.Vector3();
+
+  // Boundary edges = edges used exactly once within the region.
+  const edgeCount = new Map();
+  for (const id of region) {
+    const tri = tris[id];
+    for (const [u, v] of [[tri.a, tri.b], [tri.b, tri.c], [tri.c, tri.a]]) {
+      const k = u < v ? `${u}_${v}` : `${v}_${u}`;
+      const e = edgeCount.get(k) || { count: 0, u, v };
+      e.count++; edgeCount.set(k, e);
+    }
+  }
+  const boundary = [];
+  for (const e of edgeCount.values()) if (e.count === 1) boundary.push([e.u, e.v]);
+  if (!boundary.length) { toast('No closed outline found here', true); return; }
+
+  // Build a 2D coordinate frame on the plane.
+  let U = new THREE.Vector3(1, 0, 0);
+  if (Math.abs(N.dot(U)) > 0.9) U.set(0, 1, 0);
+  U.crossVectors(U, N).normalize();
+  const V = new THREE.Vector3().crossVectors(N, U).normalize();
+  const to2d = (vi) => {
+    tmp.set(verts[vi * 3] - P0.x, verts[vi * 3 + 1] - P0.y, verts[vi * 3 + 2] - P0.z);
+    return [tmp.dot(U), tmp.dot(V)];
+  };
+
+  const loops = chainLoops(boundary).map(loop => loop.map(to2d));
+  if (!loops.length) { toast('Could not trace outline', true); return; }
+
+  const face = {
+    loops2d: loops, triIds: region, seedTri: seedTriId,
+    N: N.clone(), P0: P0.clone(),
+    frame: { P0: P0.clone(), U: U.clone(), V: V.clone(), N: N.clone() },
+  };
+  if (additive && selection && selection.mode === 'face') {
+    selection.faces.push(face);
+  } else {
+    selection = { mode: 'face', faces: [face] };
+  }
+  showHighlightFaces();
+  finalizeSelection();
+}
+
+// Map a 2D plane coord [u,v] back into 3D world space using a selection frame.
+function planeTo3D(frame, u, v) {
+  return frame.P0.clone().addScaledVector(frame.U, u).addScaledVector(frame.V, v);
+}
+
+// Cluster selected faces by their plane. Coplanar faces are reprojected into a
+// shared frame so their real relative positions on that plane are preserved.
+function exportGroups() {
+  const planeEps = (weld?.diag || 1) * 1e-3;
+  const groups = [];
+  for (const f of selection.faces) {
+    let g = groups.find(g =>
+      g.frame.N.dot(f.N) > 0.9998 &&
+      Math.abs(g.frame.N.dot(f.P0) - g.frame.N.dot(g.frame.P0)) < planeEps);
+    if (!g) { g = { frame: f.frame, loops: [] }; groups.push(g); }
+    for (const loop of f.loops2d) {
+      g.loops.push(loop.map(([u, v]) => {
+        const p = planeTo3D(f.frame, u, v).sub(g.frame.P0);
+        return [p.dot(g.frame.U), p.dot(g.frame.V)];
+      }));
+    }
+  }
+  return groups.map(g => g.loops);
+}
+
+// Pack each plane-group's outline side-by-side into one shared 2D space.
+function packGroups(groups) {
+  if (groups.length === 1) return groups[0];
+  let maxH = 0;
+  for (const g of groups) maxH = Math.max(maxH, bounds2d(g).h);
+  const gap = 0.08 * maxH || 1;
+  const out = [];
+  let cx = 0;
+  for (const g of groups) {
+    const b = bounds2d(g);
+    const dx = cx - b.minX, dy = -b.minY;
+    for (const loop of g) out.push(loop.map(([x, y]) => [x + dx, y + dy]));
+    cx += b.w + gap;
+  }
+  return out;
+}
+
+function exportLoops() {
+  return selection.mode === 'silhouette' ? selection.loops2d : packGroups(exportGroups());
+}
+
+// Shared wrap-up for both face picks and whole-model projections.
+function finalizeSelection() {
+  let frame, b;
+  if (selection.mode === 'silhouette') {
+    frame = selection.frame; b = bounds2d(selection.loops2d);
+  } else {
+    const last = selection.faces[selection.faces.length - 1];   // "Look at face" → newest face
+    frame = last.frame; b = bounds2d(last.loops2d);
+  }
+  selection.frame = frame;
+  selection.center3 = planeTo3D(frame, (b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2);
+  selection.radius = 0.5 * Math.hypot(b.w, b.h) || 1;
+  buildDimensions();
+  updateStatus();
+  updatePreview();
+  ui.exportBtn.disabled = false;
+  ui.copyBtn.disabled = false;
+  ui.clearBtn.disabled = false;
+  document.getElementById('faceon-btn').disabled = false;
+}
+
+// Chain boundary edges into ordered closed loops.
+function chainLoops(edges) {
+  const adj = new Map();
+  const addAdj = (a, b, i) => {
+    let l = adj.get(a); if (!l) { l = []; adj.set(a, l); } l.push({ to: b, i });
+  };
+  edges.forEach(([a, b], i) => { addAdj(a, b, i); addAdj(b, a, i); });
+
+  const used = new Array(edges.length).fill(false);
+  const loops = [];
+  for (let i = 0; i < edges.length; i++) {
+    if (used[i]) continue;
+    const start = edges[i][0];
+    let cur = start, prevEdge = -1;
+    const loop = [start];
+    let guard = 0;
+    while (guard++ < edges.length + 2) {
+      const nbrs = adj.get(cur) || [];
+      let next = null;
+      for (const e of nbrs) { if (!used[e.i] && e.i !== prevEdge) { next = e; break; } }
+      if (!next) break;
+      used[next.i] = true; prevEdge = next.i;
+      if (next.to === start) break;
+      loop.push(next.to); cur = next.to;
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  return loops;
+}
+
+// ---------- Highlight selected region in 3D ----------
+function regionGeometry(region) {
+  const { verts, tris } = weld;
+  const arr = new Float32Array(region.size * 9);
+  let o = 0;
+  for (const id of region) {
+    const t = tris[id];
+    for (const vi of [t.a, t.b, t.c]) {
+      arr[o++] = verts[vi * 3]; arr[o++] = verts[vi * 3 + 1]; arr[o++] = verts[vi * 3 + 2];
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+  g.applyMatrix4(mesh.matrixWorld);
+  return g;
+}
+
+function highlightMaterial(opacity) {
+  return new THREE.MeshBasicMaterial({
+    color: 0x2f81f7, transparent: true, opacity, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthTest: true,
+  });
+}
+
+// Highlight the union of all selected faces.
+function showHighlightFaces() {
+  disposeOutline();   // a face pick replaces any projection outline
+  if (highlight) { scene.remove(highlight); highlight.geometry.dispose(); highlight.material.dispose(); }
+  const union = new Set();
+  for (const f of selection.faces) for (const id of f.triIds) union.add(id);
+  highlight = new THREE.Mesh(regionGeometry(union), highlightMaterial(0.55));
+  scene.add(highlight);
+}
+
+function disposeOutline() {
+  if (outline) { scene.remove(outline); outline.traverse(o => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }); outline = null; }
+}
+
+function clearSelection() {
+  selection = null; dims = [];
+  if (highlight) { scene.remove(highlight); highlight.geometry.dispose(); highlight.material.dispose(); highlight = null; }
+  disposeOutline();
+  ui.dimOverlay.replaceChildren();
+  ui.exportBtn.disabled = true;
+  ui.copyBtn.disabled = true;
+  ui.clearBtn.disabled = true;
+  document.getElementById('faceon-btn').disabled = true;
+  updateStatus();
+  updatePreview();
+}
+
+// ---------- Units ----------
+// STL files carry no unit metadata, so the user declares what one model unit is
+// (Source). Everything is converted to that, then to the chosen Output unit.
+const MM_PER = { mm: 1, cm: 10, in: 25.4 };
+function unitInfo() {
+  const u = document.getElementById('units').value;             // output unit
+  const srcMM = MM_PER[document.getElementById('src-units').value] || 1;
+  const outMM = u === 'in' ? 25.4 : 1;
+  return { u, scale: srcMM / outMM };                            // model units → output units
+}
+
+// ---------- Status panel ----------
+function bounds2d(loops) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const loop of loops) for (const [x, y] of loop) {
+    minX = Math.min(minX, x); minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+  }
+  return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
+}
+function polygonArea(loop) {
+  let a = 0;
+  for (let i = 0, n = loop.length; i < n; i++) {
+    const [x1, y1] = loop[i], [x2, y2] = loop[(i + 1) % n];
+    a += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(a) / 2;
+}
+function netArea(loops) {
+  // Largest loop is outer; subtract the rest (holes).
+  const areas = loops.map(polygonArea).sort((a, b) => b - a);
+  return areas.reduce((s, a, i) => i === 0 ? a : s - a, areas[0] || 0);
+}
+
+function updateStatus() {
+  if (!mesh) { ui.status.classList.add('hidden'); return; }
+  ui.status.classList.remove('hidden');
+  if (!selection) {
+    ui.status.innerHTML = `<b>${modelName}</b><br>${weld.tris.length.toLocaleString()} triangles · click a flat face to select`;
+    return;
+  }
+  const b = bounds2d(exportLoops());
+  const { u, scale } = unitInfo();
+  let what, area;
+  if (selection.mode === 'silhouette') {
+    what = `${selection.viewName} silhouette · ${selection.loops2d.length} loop(s)`;
+    area = netArea(selection.loops2d);
+  } else {
+    const faces = selection.faces;
+    const nLoops = faces.reduce((s, f) => s + f.loops2d.length, 0);
+    const nTris = faces.reduce((s, f) => s + f.triIds.size, 0);
+    const nGroups = exportGroups().length;
+    area = faces.reduce((s, f) => s + netArea(f.loops2d), 0);
+    const planes = nGroups > 1 ? ` · ${nGroups} planes` : '';
+    what = `${faces.length > 1 ? faces.length + ' faces · ' : ''}${nTris} tris · ${nLoops} loop(s)${planes}`;
+  }
+  ui.status.innerHTML =
+    `<div class="row"><span>${selection.mode === 'silhouette' ? 'Projection' : 'Selection'}</span><span>${what}</span></div>` +
+    `<div class="row"><span>Size</span><span>${(b.w * scale).toFixed(2)} × ${(b.h * scale).toFixed(2)} ${u}</span></div>` +
+    `<div class="row"><span>Area</span><span>${(area * scale * scale).toFixed(2)} ${u}²</span></div>`;
+}
+
+// ---------- Curve fitting: turn tessellated loops into lines + circles + arcs ----------
+// A loop arrives as a dense polygon (e.g. a round hole is a 48-gon). We simplify
+// straight runs, recognise whole circles, and fit partial arcs (fillets, slots).
+
+function loopDiag(loop) {
+  let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
+  for (const [x, y] of loop) { mnx = Math.min(mnx, x); mny = Math.min(mny, y); mxx = Math.max(mxx, x); mxy = Math.max(mxy, y); }
+  return Math.hypot(mxx - mnx, mxy - mny) || 1;
+}
+
+function pointLineDist(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-12) return Math.hypot(p[0] - a[0], p[1] - a[1]);
+  return Math.abs(dx * (a[1] - p[1]) - dy * (a[0] - p[0])) / len;
+}
+
+// Drop vertices that lie on the line between their neighbours (collapses straight runs).
+function collinearMerge(loop, tol) {
+  let pts = loop.slice();
+  let removed = true;
+  while (removed && pts.length > 3) {
+    removed = false;
+    for (let i = 0; i < pts.length; i++) {
+      const n = pts.length;
+      if (pointLineDist(pts[i], pts[(i - 1 + n) % n], pts[(i + 1) % n]) < tol) {
+        pts.splice(i, 1); removed = true; i--;
+      }
+    }
+  }
+  return pts;
+}
+
+function circumcircle(a, b, c) {
+  const ax = a[0], ay = a[1], bx = b[0], by = b[1], cx = c[0], cy = c[1];
+  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+  if (Math.abs(d) < 1e-9) return null; // collinear → no finite circle
+  const a2 = ax * ax + ay * ay, b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
+  const ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d;
+  const uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d;
+  return { cx: ux, cy: uy, r: Math.hypot(ax - ux, ay - uy) };
+}
+
+// Solve a 3×3 linear system (Cramer's rule). Returns null if singular.
+function solve3(m, v) {
+  const det = (M) =>
+    M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) -
+    M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) +
+    M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+  const D = det(m);
+  if (Math.abs(D) < 1e-9) return null;
+  const col = (i) => m.map((row, r) => row.map((val, c) => (c === i ? v[r] : val)));
+  return [det(col(0)) / D, det(col(1)) / D, det(col(2)) / D];
+}
+
+// Whole loop that is one circle: least-squares (Kåsa) fit + small residual.
+// Robust for both clean CAD circles and rasterised silhouette holes.
+function detectCircle(loop) {
+  const n = loop.length;
+  if (n < 12) return null; // few sides → keep as polygon (don't round a hexagon)
+  let Sx = 0, Sy = 0, Sxx = 0, Syy = 0, Sxy = 0, Sxz = 0, Syz = 0, Sz = 0;
+  for (const [x, y] of loop) {
+    const z = x * x + y * y;
+    Sx += x; Sy += y; Sxx += x * x; Syy += y * y; Sxy += x * y; Sxz += x * z; Syz += y * z; Sz += z;
+  }
+  const sol = solve3([[Sxx, Sxy, Sx], [Sxy, Syy, Sy], [Sx, Sy, n]], [Sxz, Syz, Sz]);
+  if (!sol) return null;
+  const [A, B, C] = sol, cx = A / 2, cy = B / 2, r2 = C + cx * cx + cy * cy;
+  if (r2 <= 0) return null;
+  const r = Math.sqrt(r2);
+  let dev = 0;
+  for (const [x, y] of loop) dev = Math.max(dev, Math.abs(Math.hypot(x - cx, y - cy) - r));
+  return dev <= r * 0.03 ? { cx, cy, r } : null;
+}
+
+const signedTurn = (P, i) => {
+  const n = P.length, a = P[(i - 1 + n) % n], b = P[i], c = P[(i + 1) % n];
+  const v1x = b[0] - a[0], v1y = b[1] - a[1], v2x = c[0] - b[0], v2y = c[1] - b[1];
+  return Math.atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y);
+};
+
+// Greedily walk a (non-circle) loop, grouping smooth same-circle runs into arcs.
+function fitArcs(P, diag) {
+  const n = P.length;
+  const prims = [];
+  if (n < 4) {
+    for (let i = 0; i < n; i++) prims.push({ t: 'L', p0: P[i], p1: P[(i + 1) % n] });
+    return prims;
+  }
+  const rtol = diag * 0.01;
+  const maxTurn = 30 * Math.PI / 180;
+  const onCircle = (cc, p) => Math.abs(Math.hypot(p[0] - cc.cx, p[1] - cc.cy) - cc.r) < rtol;
+  const chord = (i) => Math.hypot(P[(i + 1) % n][0] - P[i][0], P[(i + 1) % n][1] - P[i][1]);
+  // A tessellated curve is sampled evenly, so its chords are similar lengths.
+  // This stops a long straight edge being swallowed into a following gentle arc.
+  const ratioOK = (a, b) => a <= b * 3 && b <= a * 3;
+
+  let i = 0, consumed = 0;
+  while (consumed < n) {
+    let arc = null;
+    const cc = circumcircle(P[i], P[(i + 1) % n], P[(i + 2) % n]);
+    if (cc && cc.r < diag * 40 && ratioOK(chord(i), chord((i + 1) % n)) &&
+        Math.abs(signedTurn(P, (i + 1) % n)) < maxTurn) {
+      const sign = Math.sign(signedTurn(P, (i + 1) % n)) || 1;
+      let j = (i + 2) % n, count = 3, edges = 2, prevChord = chord((i + 1) % n);
+      while (consumed + edges < n) {
+        const nv = (j + 1) % n, cNext = chord(j);
+        if (!onCircle(cc, P[nv]) || !ratioOK(cNext, prevChord)) break;
+        const t = signedTurn(P, j);
+        if (Math.abs(t) > maxTurn || Math.sign(t) !== sign) break;
+        j = nv; count++; edges++; prevChord = cNext;
+      }
+      if (count >= 4) arc = { cc, start: i, end: j, edges, sign };
+    }
+    if (arc) {
+      prims.push({ t: 'A', cx: arc.cc.cx, cy: arc.cc.cy, r: arc.cc.r,
+                   p0: P[arc.start], p1: P[arc.end], ccw: arc.sign > 0 });
+      consumed += arc.edges; i = arc.end;
+    } else {
+      prims.push({ t: 'L', p0: P[i], p1: P[(i + 1) % n] });
+      consumed += 1; i = (i + 1) % n;
+    }
+  }
+  return prims;
+}
+
+// Reduce one raw loop to { type:'circle', cx,cy,r } or { type:'prims', prims:[...] }.
+function fitLoop(loop) {
+  const diag = loopDiag(loop);
+  const merged = collinearMerge(loop, diag * 1e-4);
+  const circle = detectCircle(merged);
+  if (circle) return { type: 'circle', ...circle };
+  return { type: 'prims', prims: fitArcs(merged, diag) };
+}
+
+// Signed sweep (radians) of an arc primitive, carrying direction.
+function arcSweep(pr) {
+  let a0 = Math.atan2(pr.p0[1] - pr.cy, pr.p0[0] - pr.cx);
+  let a1 = Math.atan2(pr.p1[1] - pr.cy, pr.p1[0] - pr.cx);
+  let d = a1 - a0;
+  if (pr.ccw && d < 0) d += 2 * Math.PI;
+  if (!pr.ccw && d > 0) d -= 2 * Math.PI;
+  return { a0, a1, d };
+}
+
+// ---------- SVG export ----------
+function buildSVG() {
+  const loops = exportLoops();
+  const b = bounds2d(loops);
+  const { u, scale } = unitInfo();
+  const margin = Math.max(b.w, b.h) * 0.02 + 0.001;
+  const W = (b.w + margin * 2) * scale, H = (b.h + margin * 2) * scale;
+
+  // SVG y-axis points down → flip Y so the shape isn't mirrored vertically.
+  const fx = (x) => (x - b.minX + margin) * scale;
+  const fy = (y) => (b.maxY - y + margin) * scale;
+  const tx = (x) => fx(x).toFixed(4);
+  const ty = (y) => fy(y).toFixed(4);
+
+  const paths = loops.map(loop => {
+    const fit = fitLoop(loop);
+    if (fit.type === 'circle') {
+      // Two semicircle arcs keep the hole inside the same <path> so even-odd fill cuts it out.
+      const r = (fit.r * scale).toFixed(4);
+      const cx = fit.cx, cy = fit.cy;
+      const lx = tx(cx - fit.r), rx = tx(cx + fit.r), my = ty(cy);
+      return `M ${lx} ${my} A ${r} ${r} 0 0 1 ${rx} ${my} A ${r} ${r} 0 0 1 ${lx} ${my} Z`;
+    }
+    const ps = fit.prims;
+    let d = `M ${tx(ps[0].p0[0])} ${ty(ps[0].p0[1])}`;
+    for (const pr of ps) {
+      if (pr.t === 'L') {
+        d += ` L ${tx(pr.p1[0])} ${ty(pr.p1[1])}`;
+      } else {
+        const r = (pr.r * scale).toFixed(4);
+        const { d: sweep } = arcSweep(pr);
+        const large = Math.abs(sweep) > Math.PI ? 1 : 0;
+        // Output flips Y (a reflection), which inverts winding, so a CCW model
+        // arc must be drawn with sweep-flag 0 to bulge the correct way.
+        const sf = pr.ccw ? 0 : 1;
+        d += ` A ${r} ${r} 0 ${large} ${sf} ${tx(pr.p1[0])} ${ty(pr.p1[1])}`;
+      }
+    }
+    return d + ' Z';
+  }).join(' ');
+
+  // Filled black shape; fill-rule evenodd cuts interior loops out as holes.
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1"
+     width="${W.toFixed(4)}${u}" height="${H.toFixed(4)}${u}"
+     viewBox="0 0 ${W.toFixed(4)} ${H.toFixed(4)}">
+  <title>${modelName} — exported face</title>
+  <path d="${paths}" fill="#000000" fill-rule="evenodd"/>
+</svg>
+`;
+}
+
+// ---------- DXF export (AutoCAD R12 / AC1009 — LINE, CIRCLE, ARC) ----------
+function buildDXF() {
+  const loops = exportLoops();
+  const b = bounds2d(loops);
+  const { u, scale } = unitInfo();
+  const margin = Math.max(b.w, b.h) * 0.02 + 0.001;
+  // DXF y-axis points up, so no flip; shift so the part sits in the +x/+y quadrant.
+  const px = (x) => ((x - b.minX + margin) * scale).toFixed(6);
+  const py = (y) => ((y - b.minY + margin) * scale).toFixed(6);
+  const deg = (rad) => ((rad * 180 / Math.PI % 360) + 360) % 360;
+
+  const out = [];
+  const g = (code, val) => { out.push(code, val); };
+  g(0, 'SECTION'); g(2, 'HEADER');
+  g(9, '$INSUNITS'); g(70, u === 'in' ? 1 : 4);   // 1 = inches, 4 = mm
+  g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'ENTITIES');
+
+  const line = (p0, p1) => { g(0, 'LINE'); g(8, '0');
+    g(10, px(p0[0])); g(20, py(p0[1])); g(30, '0');
+    g(11, px(p1[0])); g(21, py(p1[1])); g(31, '0'); };
+  const circle = (cx, cy, r) => { g(0, 'CIRCLE'); g(8, '0');
+    g(10, px(cx)); g(20, py(cy)); g(30, '0'); g(40, (r * scale).toFixed(6)); };
+  const arc = (pr) => { g(0, 'ARC'); g(8, '0');
+    g(10, px(pr.cx)); g(20, py(pr.cy)); g(30, '0'); g(40, (pr.r * scale).toFixed(6));
+    const { a0, a1 } = arcSweep(pr);
+    // DXF arcs run counter-clockwise from start to end angle.
+    const s = pr.ccw ? a0 : a1, e = pr.ccw ? a1 : a0;
+    g(50, deg(s).toFixed(6)); g(51, deg(e).toFixed(6)); };
+
+  for (const loop of loops) {
+    const fit = fitLoop(loop);
+    if (fit.type === 'circle') { circle(fit.cx, fit.cy, fit.r); continue; }
+    for (const pr of fit.prims) pr.t === 'L' ? line(pr.p0, pr.p1) : arc(pr);
+  }
+
+  g(0, 'ENDSEC'); g(0, 'EOF');
+  return out.join('\n') + '\n';
+}
+
+function download(text, ext, type) {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `${modelName}-face.${ext}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Exported ' + a.download);
+}
+
+function currentExport() {
+  return document.getElementById('format').value === 'dxf'
+    ? { text: buildDXF(), ext: 'dxf', type: 'application/dxf' }
+    : { text: buildSVG(), ext: 'svg', type: 'image/svg+xml' };
+}
+
+function exportFace() {
+  if (!selection) return;
+  const { text, ext, type } = currentExport();
+  download(text, ext, type);
+}
+
+// ---------- Live export preview ----------
+function updatePreview() {
+  const box = document.getElementById('preview'), body = document.getElementById('preview-body');
+  if (!document.getElementById('preview-toggle').checked || !selection) {
+    box.classList.add('hidden'); body.replaceChildren(); return;
+  }
+  const svg = buildSVG();
+  const m = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+  const vw = parseFloat(m[1]), vh = parseFloat(m[2]);
+  const k = Math.min(216 / vw, 200 / vh);
+  body.innerHTML = svg
+    .replace(/width="[^"]*"/, `width="${(vw * k).toFixed(1)}"`)
+    .replace(/height="[^"]*"/, `height="${(vh * k).toFixed(1)}"`);
+  box.classList.remove('hidden');
+}
+
+// ---------- Copy to clipboard ----------
+async function copyExport() {
+  if (!selection) return;
+  try {
+    await navigator.clipboard.writeText(currentExport().text);
+    toast('Copied ' + document.getElementById('format').value.toUpperCase() + ' to clipboard');
+  } catch (err) {
+    console.error(err); toast('Clipboard blocked by browser', true);
+  }
+}
+
+// ---------- Dimension overlay ----------
+// Build labels (edge lengths, hole diameters, arc radii) from the fitted geometry.
+function buildDimensions() {
+  dims = [];
+  if (!selection) { renderDimLabels(); return; }
+  const { u, scale } = unitInfo();
+  const fmt = (v) => {
+    const x = v * scale;
+    return (Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(x < 10 ? 2 : 1)) + ' ' + u;
+  };
+  // Each unit is labelled on its own real 3D face, using that unit's frame.
+  const units = selection.mode === 'silhouette'
+    ? [{ loops2d: selection.loops2d, frame: selection.frame }]
+    : selection.faces;
+  for (const part of units) {
+    const at = (x, y) => planeTo3D(part.frame, x, y);
+    const bb = bounds2d(part.loops2d);
+    const minLabel = 0.04 * Math.hypot(bb.w, bb.h); // skip edges under 4% of the diagonal
+    for (const loop of part.loops2d) {
+      const fit = fitLoop(loop);
+      if (fit.type === 'circle') {
+        dims.push({ p3: at(fit.cx, fit.cy), text: '⌀' + fmt(2 * fit.r), cls: 'dia' });
+        continue;
+      }
+      for (const pr of fit.prims) {
+        if (pr.t === 'L') {
+          const len = Math.hypot(pr.p1[0] - pr.p0[0], pr.p1[1] - pr.p0[1]);
+          if (len < minLabel) continue;
+          dims.push({ p3: at((pr.p0[0] + pr.p1[0]) / 2, (pr.p0[1] + pr.p1[1]) / 2), text: fmt(len) });
+        } else {
+          const mx = (pr.p0[0] + pr.p1[0]) / 2, my = (pr.p0[1] + pr.p1[1]) / 2;
+          dims.push({ p3: at(mx, my), text: 'R' + fmt(pr.r), cls: 'dia' });
+        }
+      }
+    }
+  }
+  renderDimLabels();
+}
+
+function renderDimLabels() {
+  const show = document.getElementById('dims-toggle').checked && dims.length;
+  ui.dimOverlay.replaceChildren();
+  if (!show) return;
+  for (const d of dims) {
+    const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    t.textContent = d.text;
+    if (d.cls) t.setAttribute('class', d.cls);
+    d.el = t;
+    ui.dimOverlay.appendChild(t);
+  }
+  positionDimLabels();
+}
+
+const _v = new THREE.Vector3();
+function positionDimLabels() {
+  if (!dims.length || !document.getElementById('dims-toggle').checked) return;
+  const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
+  for (const d of dims) {
+    if (!d.el) continue;
+    _v.copy(d.p3).project(camera);
+    if (_v.z > 1) { d.el.style.display = 'none'; continue; }   // behind camera
+    d.el.style.display = '';
+    d.el.setAttribute('x', ((_v.x * 0.5 + 0.5) * w).toFixed(1));
+    d.el.setAttribute('y', ((-_v.y * 0.5 + 0.5) * h).toFixed(1));
+  }
+}
+
+// ---------- Face-on view (feature 8) ----------
+function faceOnView() {
+  if (!selection) return;
+  const { center3, radius, frame } = selection;
+  const dist = radius / Math.sin((camera.fov * Math.PI / 180) / 2) * 1.25;
+  const n = frame.N.clone();
+  // Look from whichever side of the plane the camera is currently on.
+  if (n.dot(_v.copy(camera.position).sub(center3)) < 0) n.negate();
+  controls.target.copy(center3);
+  camera.position.copy(center3).addScaledVector(n, dist);
+  camera.up.copy(frame.V);
+  camera.updateProjectionMatrix();
+}
+
+// ---------- Hover preview (feature 10) ----------
+function showHover(triId) {
+  if (triId === hoverTriId) return;
+  hoverTriId = triId;
+  if (hoverMesh) { scene.remove(hoverMesh); hoverMesh.geometry.dispose(); hoverMesh.material.dispose(); hoverMesh = null; }
+  if (triId < 0) return;
+  const found = floodRegion(triId);
+  if (!found) return;
+  hoverMesh = new THREE.Mesh(regionGeometry(found.region), highlightMaterial(0.22));
+  scene.add(hoverMesh);
+}
+
+// ---------- Whole-model silhouette projection (feature 7) ----------
+const VIEWS = {
+  top:    { name: 'Top',    U: [1, 0, 0],  V: [0, 0, -1], N: [0, 1, 0] },
+  bottom: { name: 'Bottom', U: [1, 0, 0],  V: [0, 0, 1],  N: [0, -1, 0] },
+  front:  { name: 'Front',  U: [1, 0, 0],  V: [0, 1, 0],  N: [0, 0, 1] },
+  back:   { name: 'Back',   U: [-1, 0, 0], V: [0, 1, 0],  N: [0, 0, -1] },
+  right:  { name: 'Right',  U: [0, 0, -1], V: [0, 1, 0],  N: [1, 0, 0] },
+  left:   { name: 'Left',   U: [0, 0, 1],  V: [0, 1, 0],  N: [-1, 0, 0] },
+};
+
+function projectModel(viewKey) {
+  if (!mesh) return;
+  const v = VIEWS[viewKey];
+  const U = new THREE.Vector3(...v.U), V = new THREE.Vector3(...v.V), N = new THREE.Vector3(...v.N);
+  const bb = mesh.geometry.boundingBox;
+  // Extent of the model along each plane axis.
+  const corners = [];
+  for (const xx of [bb.min.x, bb.max.x]) for (const yy of [bb.min.y, bb.max.y]) for (const zz of [bb.min.z, bb.max.z])
+    corners.push(new THREE.Vector3(xx, yy, zz));
+  let umin = Infinity, umax = -Infinity, vmin = Infinity, vmax = -Infinity, nmin = Infinity, nmax = -Infinity;
+  for (const c of corners) {
+    umin = Math.min(umin, c.dot(U)); umax = Math.max(umax, c.dot(U));
+    vmin = Math.min(vmin, c.dot(V)); vmax = Math.max(vmax, c.dot(V));
+    nmin = Math.min(nmin, c.dot(N)); nmax = Math.max(nmax, c.dot(N));
+  }
+  const uw = umax - umin, vh = vmax - vmin;
+  const pad = 0.04 * Math.max(uw, vh);
+  const u0 = umin - pad, u1 = umax + pad, v0 = vmin - pad, v1 = vmax + pad;
+
+  // Orthographic camera looking along -N at the model. Frustum bounds are
+  // camera-relative, so use half-extents and place the camera at the centre.
+  const halfU = (u1 - u0) / 2, halfV = (v1 - v0) / 2;
+  const cam = new THREE.OrthographicCamera(-halfU, halfU, halfV, -halfV, 0, (nmax - nmin) + 2);
+  cam.up.copy(V);
+  const center = U.clone().multiplyScalar((u0 + u1) / 2)
+    .add(V.clone().multiplyScalar((v0 + v1) / 2))
+    .add(N.clone().multiplyScalar(nmax + 1));
+  cam.position.copy(center);
+  cam.lookAt(center.clone().addScaledVector(N, -1));
+  cam.updateProjectionMatrix();
+
+  // Render a white-on-black mask of the model to an offscreen target.
+  const maxRes = 1400;
+  const aspect = uw / vh;
+  const W = aspect >= 1 ? maxRes : Math.round(maxRes * aspect);
+  const H = aspect >= 1 ? Math.round(maxRes / aspect) : maxRes;
+  const rt = new THREE.WebGLRenderTarget(W, H);
+  const prevBg = scene.background, prevOverride = scene.overrideMaterial;
+  const hidden = [grid, highlight, hoverMesh, outline].filter(Boolean);
+  const wasVisible = hidden.map(o => o.visible); hidden.forEach(o => o.visible = false);
+  scene.background = new THREE.Color(0x000000);
+  scene.overrideMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam);
+  const buf = new Uint8Array(W * H * 4);
+  renderer.readRenderTargetPixels(rt, 0, 0, W, H, buf);
+  renderer.setRenderTarget(null);
+  scene.background = prevBg; scene.overrideMaterial = prevOverride;
+  hidden.forEach((o, i) => o.visible = wasVisible[i]);
+  rt.dispose();
+
+  // Binary mask (row 0 = bottom, matching readPixels & V-up).
+  const inside = (x, y) => (x >= 0 && x < W && y >= 0 && y < H) && buf[(y * W + x) * 4] > 127;
+
+  const loopsPx = marchingSquares(inside, W, H);
+  if (!loopsPx.length) { toast('Nothing to project in this view', true); return; }
+
+  // Pixel grid → plane coords (model units), origin at (u0, v0).
+  const sx = (u1 - u0) / (W - 1), sy = (v1 - v0) / (H - 1);
+  const epsPx = Math.max(sx, sy) * 1.0;
+  const loops = loopsPx
+    .map(loop => simplify(loop, 1.0))                       // remove stair-steps (in px)
+    .filter(loop => loop.length >= 3)
+    .map(loop => loop.map(([x, y]) => [x * sx, y * sy]));
+
+  const frame = { P0: U.clone().multiplyScalar(u0).add(V.clone().multiplyScalar(v0)).add(N.clone().multiplyScalar((nmin + nmax) / 2)),
+                  U: U.clone(), V: V.clone(), N: N.clone() };
+
+  // A projection replaces any face highlight / hover.
+  if (highlight) { scene.remove(highlight); highlight.geometry.dispose(); highlight.material.dispose(); highlight = null; }
+  showHover(-1);
+  disposeOutline();
+  buildOutline(loops, frame);
+  selection = { mode: 'silhouette', viewName: v.name, normal: N.clone(), loops2d: loops, frame };
+  finalizeSelection();
+  faceOnView();
+  toast(v.name + ' silhouette — ' + loops.length + ' loop(s)');
+}
+
+// Marching squares → array of closed loops, each an array of [x,y] in pixel coords.
+function marchingSquares(inside, W, H) {
+  const verts = [], vmap = new Map(), edges = [];
+  const id = (x, y) => { const k = `${Math.round(x * 2)}_${Math.round(y * 2)}`;
+    let i = vmap.get(k); if (i === undefined) { i = verts.length; verts.push([x, y]); vmap.set(k, i); } return i; };
+  const B = (x, y) => [x + 0.5, y], T = (x, y) => [x + 0.5, y + 1], L = (x, y) => [x, y + 0.5], R = (x, y) => [x + 1, y + 0.5];
+  for (let y = 0; y < H - 1; y++) {
+    for (let x = 0; x < W - 1; x++) {
+      const bl = inside(x, y), br = inside(x + 1, y), tr = inside(x + 1, y + 1), tl = inside(x, y + 1);
+      const c = (bl ? 1 : 0) | (br ? 2 : 0) | (tr ? 4 : 0) | (tl ? 8 : 0);
+      const seg = (a, b) => edges.push([id(...a), id(...b)]);
+      switch (c) {
+        case 1: case 14: seg(B(x, y), L(x, y)); break;
+        case 2: case 13: seg(B(x, y), R(x, y)); break;
+        case 4: case 11: seg(R(x, y), T(x, y)); break;
+        case 8: case 7:  seg(T(x, y), L(x, y)); break;
+        case 3: case 12: seg(L(x, y), R(x, y)); break;
+        case 6: case 9:  seg(B(x, y), T(x, y)); break;
+        case 5:  seg(B(x, y), L(x, y)); seg(R(x, y), T(x, y)); break;
+        case 10: seg(B(x, y), R(x, y)); seg(T(x, y), L(x, y)); break;
+      }
+    }
+  }
+  return chainLoops(edges).map(loop => loop.map(i => verts[i]));
+}
+
+// Douglas–Peucker simplification of a closed loop.
+function simplify(loop, eps) {
+  if (loop.length < 4) return loop;
+  const keep = new Uint8Array(loop.length);
+  keep[0] = 1;
+  const rec = (s, e) => {
+    let dmax = 0, idx = -1;
+    for (let i = s + 1; i < e; i++) {
+      const d = pointLineDist(loop[i], loop[s], loop[e]);
+      if (d > dmax) { dmax = d; idx = i; }
+    }
+    if (dmax > eps && idx > 0) { keep[idx] = 1; rec(s, idx); rec(idx, e); }
+  };
+  rec(0, loop.length - 1);
+  keep[loop.length - 1] = 1;
+  const out = [];
+  for (let i = 0; i < loop.length; i++) if (keep[i]) out.push(loop[i]);
+  return out;
+}
+
+// Bright 3D outline of a projection selection, nudged toward the viewer.
+function buildOutline(loops, frame) {
+  const grp = new THREE.Group();
+  const off = frame.N.clone().multiplyScalar(loopsScale(loops) * 0.002 + 0.01);
+  const mat = new THREE.LineBasicMaterial({ color: 0x2f81f7 });
+  for (const loop of loops) {
+    const pts = loop.map(([x, y]) => planeTo3D(frame, x, y).add(off));
+    grp.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), mat));
+  }
+  outline = grp;
+  scene.add(grp);
+}
+function loopsScale(loops) { const b = bounds2d(loops); return Math.hypot(b.w, b.h); }
+
+// ---------- Picking ----------
+renderer.domElement.addEventListener('pointerdown', (e) => { picking.x = e.clientX; picking.y = e.clientY; });
+const picking = { x: 0, y: 0 };
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!mesh) return;
+  // ignore if the pointer moved (that was an orbit/pan drag)
+  if (Math.hypot(e.clientX - picking.x, e.clientY - picking.y) > 5) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObject(mesh, false);
+  if (hits.length) selectFace(hits[0].faceIndex, e.shiftKey);
+});
+
+function faceUnderPointer(e) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObject(mesh, false);
+  return hits.length ? hits[0].faceIndex : -1;
+}
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!mesh || e.buttons) { showHover(-1); return; }   // not while orbiting/panning
+  showHover(faceUnderPointer(e));
+});
+renderer.domElement.addEventListener('pointerleave', () => showHover(-1));
+
+// ---------- File handling ----------
+const loader = new STLLoader();
+function readFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try { loadGeometry(loader.parse(reader.result), file.name); }
+    catch (err) { console.error(err); toast('Could not parse STL file', true); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+document.getElementById('file-input').addEventListener('change', (e) => {
+  if (e.target.files[0]) readFile(e.target.files[0]);
+  e.target.value = '';
+});
+const openFile = () => document.getElementById('file-input').click();
+document.getElementById('open-btn').addEventListener('click', openFile);
+
+stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('dragover'); });
+stage.addEventListener('dragleave', () => stage.classList.remove('dragover'));
+stage.addEventListener('drop', (e) => {
+  e.preventDefault(); stage.classList.remove('dragover');
+  const f = [...e.dataTransfer.files].find(f => /\.stl$/i.test(f.name)) || e.dataTransfer.files[0];
+  if (f) readFile(f);
+});
+
+// ---------- Demo part (so the tool is testable without a file) ----------
+// An L-shaped bracket with two through-holes: every face has a different
+// outline, and the big flat faces carry holes that show up in the SVG.
+function demoPart() {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0);
+  s.lineTo(60, 0);
+  s.lineTo(60, 16);
+  s.absarc(52, 16, 8, 0, Math.PI / 2, false); // rounded outer corner (a real arc to export)
+  s.lineTo(24, 24);
+  s.lineTo(24, 40);
+  s.lineTo(0, 40);
+  s.closePath();
+
+  const h1 = new THREE.Path(); h1.absarc(12, 12, 5, 0, Math.PI * 2, true); s.holes.push(h1);
+  const h2 = new THREE.Path(); h2.absarc(46, 12, 6, 0, Math.PI * 2, true); s.holes.push(h2);
+
+  const geo = new THREE.ExtrudeGeometry(s, { depth: 10, bevelEnabled: false, curveSegments: 48 });
+  loadGeometry(geo, 'demo-bracket');
+}
+document.getElementById('sample-btn').addEventListener('click', demoPart);
+document.getElementById('sample-btn-2').addEventListener('click', demoPart);
+
+// ---------- Misc UI ----------
+ui.angle.addEventListener('input', () => {
+  ui.angleVal.textContent = parseFloat(ui.angle.value).toFixed(1) + '°';
+});
+// Units affect the readout, the dimension labels, and the preview.
+const onUnitsChange = () => { updateStatus(); buildDimensions(); updatePreview(); };
+document.getElementById('units').addEventListener('change', onUnitsChange);
+document.getElementById('src-units').addEventListener('change', onUnitsChange);
+
+const formatSel = document.getElementById('format');
+formatSel.addEventListener('change', () => {
+  ui.exportBtn.textContent = '⬇ Export ' + formatSel.value.toUpperCase();
+});
+ui.exportBtn.addEventListener('click', exportFace);
+ui.copyBtn.addEventListener('click', copyExport);
+ui.clearBtn.addEventListener('click', clearSelection);
+
+document.getElementById('faceon-btn').addEventListener('click', faceOnView);
+document.getElementById('dims-toggle').addEventListener('change', renderDimLabels);
+document.getElementById('preview-toggle').addEventListener('change', updatePreview);
+document.getElementById('preview-close').addEventListener('click', () => {
+  document.getElementById('preview-toggle').checked = false; updatePreview();
+});
+for (const btn of document.querySelectorAll('.proj'))
+  btn.addEventListener('click', () => projectModel(btn.dataset.view));
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  if (e.key === 'Escape') clearSelection();
+  if ((e.key === 'e' || e.key === 'E') && selection) exportFace();
+  if ((e.key === 'c' || e.key === 'C') && selection) copyExport();
+});
+</script>
+</body>
+</html>

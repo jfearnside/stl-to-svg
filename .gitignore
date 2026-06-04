@@ -1,0 +1,9 @@
+# Local Claude Code / dev tooling
+.claude/
+
+# macOS
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
